@@ -89,7 +89,6 @@ def train_and_predict(prices: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]
         REPORT_DIR.mkdir(parents=True, exist_ok=True)
         prediction_frame.to_csv(REPORT_DIR / "predictions.csv", index=False)
         metric_frame.to_csv(REPORT_DIR / "model_metrics.csv", index=False)
-        metric_frame.to_csv(REPORT_DIR / "validation_metrics.csv", index=False)
         return prediction_frame, metric_frame
 
     for ticker, group in prices.groupby("ticker"):
@@ -170,5 +169,4 @@ def train_and_predict(prices: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     prediction_frame.to_csv(REPORT_DIR / "predictions.csv", index=False)
     metric_frame.to_csv(REPORT_DIR / "model_metrics.csv", index=False)
-    metric_frame.to_csv(REPORT_DIR / "validation_metrics.csv", index=False)
     return prediction_frame, metric_frame

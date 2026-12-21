@@ -1,0 +1,52 @@
+exchange,ticker,source,data_type,item_count,mention_count,article_count,average_sentiment,sentiment,engagement,views
+HKEX,0700.HK,Telegram,Social,3,3,0,0.0,Neutral,,67.0
+HKEX,1211.HK,LIHKG,Social,2,2,0,0.0,Neutral,9.0,
+HKEX,1810.HK,LIHKG,Social,1,1,0,0.0,Neutral,56.0,
+HKEX,1810.HK,Telegram,Social,3,3,0,0.0,Neutral,,67.0
+HKEX,3690.HK,Telegram,Social,3,3,0,0.0,Neutral,,67.0
+HKEX,9988.HK,Telegram,Social,3,3,0,0.0,Neutral,,67.0
+KRX,000660.KS,Naver Finance,Social,100,100,0,0.13266666666666665,Neutral,319.0,775.0
+KRX,005380.KS,DCInside,Social,1,1,0,0.0,Neutral,1.0,35.0
+KRX,005380.KS,Naver Finance,Social,100,100,0,0.06,Neutral,256.0,3041.0
+KRX,005930.KS,DCInside,Social,1,1,0,0.0,Neutral,6.0,176.0
+KRX,005930.KS,Naver Finance,Social,100,100,0,0.19333333333333336,Bullish,251.0,881.0
+KRX,035420.KS,DCInside,Social,1,1,0,0.0,Neutral,0.0,3.0
+KRX,035420.KS,Naver Finance,Social,100,100,0,0.13333333333333333,Neutral,413.0,1924.0
+KRX,373220.KS,Naver Finance,Social,100,100,0,0.09153325808558366,Neutral,616.0,11073.0
+HKEX,0700.HK,kr-asia.com,News,1,0,1,0.9935,Bullish,,
+HKEX,0700.HK,news.openbell.live,News,2,0,2,0.6988,Bullish,,
+HKEX,0700.HK,tradingview.com,News,2,0,2,-0.3454,Bearish,,
+HKEX,1211.HK,ad-hoc-news.de,News,3,0,3,-0.8917,Bearish,,
+HKEX,1211.HK,gmt8press.com,News,1,0,1,0.0258,Neutral,,
+HKEX,1211.HK,itiger.com,News,1,0,1,-0.6369,Bearish,,
+HKEX,1810.HK,ad-hoc-news.de,News,1,0,1,0.7964,Bullish,,
+HKEX,1810.HK,boerse-express.com,News,1,0,1,-0.9485,Bearish,,
+HKEX,1810.HK,gmt8press.com,News,2,0,2,0.81425,Bullish,,
+HKEX,1810.HK,gmteight.com,News,1,0,1,0.4767,Bullish,,
+HKEX,3690.HK,ad-hoc-news.de,News,1,0,1,0.9779,Bullish,,
+HKEX,3690.HK,gmteight.com,News,1,0,1,0.9538,Bullish,,
+HKEX,3690.HK,itiger.com,News,1,0,1,0.9907,Bullish,,
+HKEX,3690.HK,longbridge.com,News,1,0,1,-0.0387,Neutral,,
+HKEX,3690.HK,yicaiglobal.com,News,1,0,1,0.6908,Bullish,,
+HKEX,9988.HK,finance.yahoo.com,News,1,0,1,0.9891,Bullish,,
+HKEX,9988.HK,finscans.com,News,1,0,1,-0.8402,Bearish,,
+HKEX,9988.HK,gmteight.com,News,2,0,2,0.41125,Bullish,,
+HKEX,9988.HK,scmp.com,News,1,0,1,0.91,Bullish,,
+KRX,000660.KS,ad-hoc-news.de,News,1,0,1,0.9942,Bullish,,
+KRX,000660.KS,en.sedaily.com,News,2,0,2,0.9949,Bullish,,
+KRX,000660.KS,finscans.com,News,1,0,1,-0.9153,Bearish,,
+KRX,000660.KS,vlsi.kr,News,1,0,1,0.9892,Bullish,,
+KRX,005380.KS,biz.chosun.com,News,2,0,2,0.0,Neutral,,
+KRX,005380.KS,en.fnnews.com,News,1,0,1,0.0,Neutral,,
+KRX,005380.KS,en.sedaily.com,News,1,0,1,-0.9282,Bearish,,
+KRX,005380.KS,gmteight.com,News,1,0,1,0.5859,Bullish,,
+KRX,005930.KS,en.sedaily.com,News,1,0,1,0.9578,Bullish,,
+KRX,005930.KS,finance.yahoo.com,News,1,0,1,0.9428,Bullish,,
+KRX,005930.KS,investing.com,News,2,0,2,0.5721499999999999,Bullish,,
+KRX,005930.KS,rttnews.com,News,1,0,1,0.9839,Bullish,,
+KRX,035420.KS,chosun.com,News,1,0,1,0.994,Bullish,,
+KRX,035420.KS,en.sedaily.com,News,2,0,2,0.9962500000000001,Bullish,,
+KRX,035420.KS,hankyung.com,News,1,0,1,0.3333333333333333,Bullish,,
+KRX,035420.KS,news.mtn.co.kr,News,1,0,1,0.07692307692307693,Neutral,,
+KRX,373220.KS,koreabizdaily.com,News,1,0,1,0.836,Bullish,,
+KRX,373220.KS,mt.co.kr,News,2,0,2,0.9868,Bullish,,

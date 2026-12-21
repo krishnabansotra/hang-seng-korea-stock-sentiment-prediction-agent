@@ -4,6 +4,8 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from src.ingestion.price_data import filter_completed_sessions
+
 ROOT = Path(__file__).resolve().parents[1]
 REPORTS = ROOT / "reports"
 PROCESSED = ROOT / "data" / "processed"
@@ -170,6 +172,7 @@ if tickers:
     price_file = PRICES / f"{selected_ticker.replace('.', '_')}.csv"
     price_history = read_csv(price_file)
     if not price_history.empty:
+        price_history = filter_completed_sessions(price_history, selected_ticker)
         price_history["date"] = pd.to_datetime(price_history["date"], errors="coerce")
         price_history["close"] = pd.to_numeric(price_history["close"], errors="coerce")
         price_history = price_history.dropna(subset=["date", "close"])
@@ -196,6 +199,10 @@ if not metrics.empty:
                 lambda value: f"{value:.1%}" if pd.notna(value) else "—"
             )
     st.dataframe(metric_display, width="stretch", hide_index=True)
+    st.caption(
+        "The baseline predicts no price change; its direction match rate is not "
+        "a useful up/down benchmark. Compare MAE and RMSE within each ticker."
+    )
     score_columns = [
         column
         for column in ("ticker", "mae", "baseline_mae", "rmse", "baseline_rmse")
@@ -217,9 +224,10 @@ if not metrics.empty:
 else:
     st.info("Model evaluation metrics are unavailable.")
 st.caption(
-    "Predictions use historical price-derived features only and are evaluated on a "
-    "chronological holdout. Recent sentiment is not used to train the model. "
-    "Predictions are experimental estimates, not investment advice."
+    "Forecasts use price-only features and a chronological holdout; recent "
+    "sentiment is not used for training. The price date is the last completed "
+    "session; an exact next-session calendar date is not inferred. Estimates "
+    "are experimental, not investment advice."
 )
 
 st.subheader("Latest collected social posts")

@@ -1,12 +1,16 @@
 venv/
+.venv/
+env/
 .env
 .env.*
 !.env.example
 __pycache__/
 *.pyc
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 data/raw/
 data/processed/
-reports/*.csv
 reports/*.json
+/reports/backup_before_telegram_refresh/
 .streamlit/

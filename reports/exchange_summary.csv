@@ -1,0 +1,3 @@
+exchange,stock_count,social_mentions,news_articles,average_sentiment,sentiment,latest_price_date
+HKEX,5,15,25,0.12841579365079364,Neutral,2026-12-18
+KRX,5,503,23,0.14064400443005337,Neutral,2026-12-18

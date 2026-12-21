@@ -185,17 +185,26 @@ def _number(value: Any) -> float | int | None:
     return int(number) if number.is_integer() else number
 
 
-def ticker_from_text(text: str, assets: dict = ASSETS) -> str | None:
+def _text_mentions_ticker(text: str, ticker: str, asset_name: str) -> bool:
     lowered = text.lower()
+    code = ticker.split(".")[0]
+    codes = [code]
+    if ticker.endswith(".HK") and len(code) == 4:
+        codes.append(f"0{code}")
+    if any(
+        re.search(rf"(?<!\d){re.escape(candidate)}(?!\d)", lowered)
+        for candidate in codes
+    ):
+        return True
+    aliases = ASSET_ALIASES.get(ticker, (asset_name.lower(),))
+    return any(alias.lower() in lowered for alias in aliases)
+
+
+def ticker_from_text(text: str, assets: dict = ASSETS) -> str | None:
     matches = set()
     for exchange_assets in assets.values():
         for ticker, name in exchange_assets.items():
-            code = ticker.split(".")[0]
-            if re.search(rf"(?<!\d){re.escape(code)}(?!\d)", lowered):
-                matches.add(ticker)
-                continue
-            aliases = ASSET_ALIASES.get(ticker, (name.lower(),))
-            if any(alias.lower() in lowered for alias in aliases):
+            if _text_mentions_ticker(text, ticker, name):
                 matches.add(ticker)
     return next(iter(matches)) if len(matches) == 1 else None
 
@@ -228,16 +237,18 @@ def normalize_social_item(
         ticker = ticker.zfill(6) + ".KS"
     if ticker and ticker not in {symbol for group in assets.values() for symbol in group}:
         ticker = ""
-    if label != "kr_naver" and ticker and inferred_ticker and ticker != inferred_ticker:
-        return None
-    ticker = ticker or inferred_ticker
+    if ticker:
+        asset_name = next(
+            (group[ticker] for group in assets.values() if ticker in group),
+            "",
+        )
+        if label != "kr_naver" and not _text_mentions_ticker(text, ticker, asset_name):
+            return None
+    else:
+        ticker = inferred_ticker
     if not ticker:
         return None
 
-    # A stock-specific Naver board is itself a relevance signal; other sources
-    # must mention the issuer or its ticker in the post text.
-    if label != "kr_naver" and not inferred_ticker:
-        return None
     timestamp = normalize_timestamp(
         _first(
             item,
@@ -315,18 +326,17 @@ def deduplicate_social(frame: pd.DataFrame) -> pd.DataFrame:
     result["text_key"] = (
         result["text"].fillna("").astype(str).str.lower().str.replace(r"\s+", " ", regex=True).str.strip()
     )
-    result = result.drop_duplicates(
-        subset=["ticker", "source", "url_key"],
-        keep="first",
+    text_counts_per_url = result.groupby(
+        ["ticker", "source", "url_key"], dropna=False
+    )["text_key"].transform("nunique")
+    specific_urls = result["url_key"].ne("") & text_counts_per_url.eq(1)
+    identifiable = result.loc[specific_urls].drop_duplicates(
+        subset=["ticker", "source", "url_key"], keep="first"
     )
-    no_url = result["url_key"].eq("")
+    shared_or_missing_urls = result.loc[~specific_urls].drop_duplicates(
+        subset=["ticker", "source", "text_key"], keep="first"
+    )
     result = pd.concat(
-        [
-            result.loc[~no_url],
-            result.loc[no_url].drop_duplicates(
-                subset=["ticker", "source", "text_key"], keep="first"
-            ),
-        ],
-        ignore_index=True,
-    )
+        [identifiable, shared_or_missing_urls], ignore_index=True
+    ).drop_duplicates(subset=["ticker", "source", "text_key"], keep="first")
     return result.drop(columns=["url_key", "text_key"]).reindex(columns=SOCIAL_COLUMNS)

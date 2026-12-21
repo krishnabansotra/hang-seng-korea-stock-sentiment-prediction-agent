@@ -9,12 +9,15 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
+from collect_telegram import parse_telegram_html
+from normalize_naver import normalize_posts as normalize_naver_posts
 import src.ingestion.apify_scraper as apify_scraper
 from src.ingestion.apify_scraper import (
     _run_value,
     deduplicate_social,
     normalize_social_item,
 )
+from src.ingestion.price_data import normalize_price_history
 from src.models import train
 from src.sentiment.scoring import classify_sentiment, score_text
 
@@ -105,6 +108,50 @@ class SocialNormalizationTests(unittest.TestCase):
         self.assertEqual(post["engagement"], 12)
         self.assertEqual(post["url"], "https://lihkg.com/thread/123")
 
+    def test_normalizes_explicit_ticker_from_multi_stock_telegram_post(self):
+        post = normalize_social_item(
+            {
+                "_collection_label": "hk_telegram",
+                "ticker": "0700.HK",
+                "text": "00700.HK and 09988.HK market update",
+                "timestamp_utc": "2026-12-20T08:30:00Z",
+            },
+            now=self.now,
+        )
+        self.assertIsNotNone(post)
+        self.assertEqual(post["ticker"], "0700.HK")
+        ambiguous = normalize_social_item(
+            {
+                "_collection_label": "hk_telegram",
+                "text": "00700.HK and 09988.HK market update",
+                "timestamp_utc": "2026-12-20T08:30:00Z",
+            },
+            now=self.now,
+        )
+        self.assertIsNone(ambiguous)
+
+    def test_telegram_parser_keeps_message_url_and_observed_views(self):
+        html = """
+        <div class="tgme_widget_message_wrap js-widget_message_wrap">
+          <div class="tgme_widget_message" data-post="StockIntelligence/42">
+            <div class="tgme_widget_message_text js-message_text">
+              00700.HK and 09988.HK market update
+            </div>
+            <span class="tgme_widget_message_views">123</span>
+            <time datetime="2026-12-20T08:30:00+00:00"></time>
+          </div>
+        </div>
+        """
+        posts = parse_telegram_html(html, now=self.now)
+        self.assertEqual(len(posts), 2)
+        self.assertEqual(
+            {post["url"] for post in posts},
+            {"https://t.me/StockIntelligence/42"},
+        )
+        self.assertEqual({post["views"] for post in posts}, {123})
+        self.assertTrue(all(post["engagement"] is None for post in posts))
+        self.assertTrue(all(post["followers"] is None for post in posts))
+
     def test_normalizes_dcinside_korean_fields(self):
         post = normalize_social_item(
             {
@@ -138,6 +185,16 @@ class SocialNormalizationTests(unittest.TestCase):
         )
         self.assertEqual(len(deduplicate_social(frame)), 2)
 
+    def test_shared_channel_url_does_not_collapse_distinct_messages(self):
+        frame = pd.DataFrame(
+            [
+                {"ticker": "0700.HK", "source": "Telegram", "url": "https://t.me/channel", "text": "first"},
+                {"ticker": "0700.HK", "source": "Telegram", "url": "https://t.me/channel", "text": "second"},
+                {"ticker": "0700.HK", "source": "Telegram", "url": "https://t.me/channel", "text": "first"},
+            ]
+        )
+        self.assertEqual(len(deduplicate_social(frame)), 2)
+
 
 class SentimentTests(unittest.TestCase):
     def test_scores_english_and_korean_with_bounded_direction(self):
@@ -160,8 +217,73 @@ class SentimentTests(unittest.TestCase):
         self.assertEqual(classify_sentiment(0.0), "Neutral")
         self.assertIsNone(score_text("   "))
 
+    def test_naver_normalization_does_not_invent_missing_metrics(self):
+        rows = normalize_naver_posts(
+            [
+                {
+                    "title": "Samsung discussion",
+                    "text": "Company update",
+                    "writtenAt": "2026-12-20T08:30:00+09:00",
+                    "stockCode": "005930",
+                    "stockName": "Samsung Electronics",
+                }
+            ]
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertIsNone(rows[0]["views"])
+        self.assertIsNone(rows[0]["likes"])
+        self.assertIsNone(rows[0]["dislikes"])
+        self.assertIsNone(rows[0]["engagement"])
+        self.assertIsNone(rows[0]["followers"])
+
+    def test_naver_engagement_excludes_views(self):
+        rows = normalize_naver_posts(
+            [
+                {
+                    "text": "Samsung discussion",
+                    "writtenAt": "2026-12-20T08:30:00+09:00",
+                    "stockCode": "005930",
+                    "views": 500,
+                    "likes": 3,
+                    "dislikes": 1,
+                }
+            ]
+        )
+        self.assertEqual(rows[0]["views"], 500)
+        self.assertEqual(rows[0]["engagement"], 4)
+
 
 class PredictionTests(unittest.TestCase):
+    def test_price_dates_keep_exchange_local_day_and_drop_incomplete_today(self):
+        now = datetime(2026, 12, 21, 4, 0, tzinfo=timezone.utc)
+        for ticker, asset, zone in (
+            ("0700.HK", "Tencent", "Asia/Hong_Kong"),
+            ("005930.KS", "Samsung Electronics", "Asia/Seoul"),
+        ):
+            with self.subTest(ticker=ticker):
+                dates = pd.DatetimeIndex(
+                    ["2026-12-18", "2026-12-21"],
+                    tz=zone,
+                    name="Date",
+                )
+                history = pd.DataFrame(
+                    {
+                        "Open": [10.0, 11.0],
+                        "High": [10.5, 11.5],
+                        "Low": [9.5, 10.5],
+                        "Close": [10.2, 11.2],
+                        "Volume": [100, 120],
+                    },
+                    index=dates,
+                )
+                normalized = normalize_price_history(
+                    history,
+                    ticker,
+                    asset,
+                    now=now,
+                )
+                self.assertEqual(normalized["date"].tolist(), ["2026-12-18"])
+
     def test_price_only_prediction_and_holdout_metrics(self):
         rng = np.random.default_rng(42)
         returns = rng.normal(0.0005, 0.01, 150)
@@ -177,12 +299,21 @@ class PredictionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as output:
             with patch.object(train, "REPORT_DIR", Path(output)):
                 predictions, metrics = train.train_and_predict(prices)
+            self.assertTrue((Path(output) / "model_metrics.csv").is_file())
+            self.assertFalse((Path(output) / "validation_metrics.csv").exists())
         self.assertEqual(len(predictions), 1)
         self.assertEqual(predictions.iloc[0]["ticker"], "0700.HK")
         self.assertGreater(metrics.iloc[0]["test_rows"], 0)
         self.assertTrue(np.isfinite(metrics.iloc[0]["mae"]))
         self.assertTrue(np.isfinite(metrics.iloc[0]["baseline_mae"]))
         self.assertIn(predictions.iloc[0]["direction"], {"Bullish", "Bearish", "Neutral"})
+
+    def test_empty_prices_write_only_canonical_metrics_report(self):
+        with tempfile.TemporaryDirectory() as output:
+            with patch.object(train, "REPORT_DIR", Path(output)):
+                train.train_and_predict(pd.DataFrame())
+            self.assertTrue((Path(output) / "model_metrics.csv").is_file())
+            self.assertFalse((Path(output) / "validation_metrics.csv").exists())
 
     def test_next_return_target_uses_next_close(self):
         prices = pd.DataFrame(

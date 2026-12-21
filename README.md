@@ -3,7 +3,9 @@
 A Python research pipeline that combines public discussion posts, recent company
 news, and adjusted daily prices for five Hong Kong and five South Korean
 equities. The project keeps current sentiment analysis separate from
-price-only historical forecasts.
+price-only historical forecasts. Its objective is to compare observed market
+sentiment with experimental next-session price estimates, not to provide
+investment advice.
 
 > LIHKG and DCInside are configured using their published actor-specific input
 > schemas. Each pipeline run uses strict result caps and pay-per-event billing.
@@ -28,19 +30,24 @@ price-only historical forecasts.
 ## Architecture
 
 1. `src/ingestion/price_data.py` downloads adjusted daily OHLCV history via
-   yfinance and stores per-ticker and combined CSV files.
+   yfinance, preserves the exchange-local session date, excludes the current
+   incomplete session, and stores per-ticker and combined CSV files.
 2. `src/ingestion/apify_scraper.py` runs only configured Apify actors with
    non-empty, actor-specific JSON input. It saves raw actor datasets, validates
    timestamps and ticker relevance, normalizes available engagement metadata,
    and de-duplicates normalized posts.
-3. `src/ingestion/exa_news.py` requests recent search results for each company,
+3. `collect_telegram.py` reads the public `@StockIntelligence` channel preview,
+   retaining post URLs, timestamps, exact displayed views, and matched HK
+   ticker mentions. The pipeline normalizes this cached raw data using the same
+   validation path as other social posts.
+4. `src/ingestion/exa_news.py` requests recent search results for each company,
    applies a publication-date window and issuer relevance checks, then
    de-duplicates articles by ticker and URL.
-4. `src/sentiment/scoring.py` scores English with VADER and Korean/Chinese with
+5. `src/sentiment/scoring.py` scores English with VADER and Korean/Chinese with
    small, transparent financial vocabularies.
-5. `src/models/train.py` evaluates chronological price-only forecasts against
+6. `src/models/train.py` evaluates chronological price-only forecasts against
    a previous-close baseline and forecasts the next session.
-6. `src/pipeline.py` joins current information with predictions and generates
+7. `src/pipeline.py` joins current information with predictions and generates
    report CSVs. `dashboard/app.py` renders the reports and local datasets.
 
 ## Technologies
@@ -57,7 +64,7 @@ py -3.12 -m venv venv
 .\venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
 If PowerShell blocks activation, use the venv interpreter directly:
@@ -85,7 +92,8 @@ APIFY_NAVER_INPUT_JSON={}
 ```
 
 Never put credentials in source code, reports, screenshots, or version control.
-`.env` and other `.env.*` files are ignored; `.env.example` contains placeholders.
+`.env` and other `.env.*` files are ignored. `.env.example` leaves credential
+values blank; its actor IDs and input JSON are non-secret defaults.
 An absent credential is reported as an explicit skipped source, not a successful
 empty collection.
 
@@ -118,32 +126,50 @@ run a Naver refresh actor unless one is separately configured. The previous
 `ownscraper/telegram-scraper` actor was not selected because its API metadata
 provided only a generic HTTP-body example, not a source-specific schema.
 
-Raw LIHKG and DCInside actor datasets are saved separately under
+Raw LIHKG, DCInside, and Telegram datasets are stored separately under
 `data/raw/social/`. Normalization combines titles with post-authored text,
 converts timestamps to UTC, maps issuer aliases to the approved tickers, and
 keeps only records within the latest 10 days. Posts with ambiguous or
 unmatched stock mentions are filtered. Available views, likes, dislikes,
 replies/comments, and URLs are mapped; missing values stay blank. Raw data
 omits author profile IDs and IP addresses when an actor exposes them.
+Naver Finance normalization keeps views separate from interactions; its
+engagement total uses observed likes/dislikes and does not treat views as
+engagement. No source-specific follower count is assumed.
 
 ### Latest source verification (2026-12-21)
 
-Real capped actor runs returned six LIHKG threads and eleven DCInside posts
-across two runs. After the 10-day, text-relevance, ticker-mapping, and
-deduplication filters, three LIHKG posts remained (Xiaomi: 1; BYD: 2) and
-three DCInside posts remained (Samsung Electronics: 1; Hyundai Motor: 1;
-NAVER: 1). The other collected records were not counted as stock-relevant
-social data. The original 500 Naver records remained in the scored dataset
-(100 per ticker). The resulting dataset has 506 scored posts from three
-sources.
+The capped Apify runs returned six LIHKG threads and eleven DCInside posts
+across two runs. After the 10-day, relevance, ticker-mapping, and deduplication
+filters, three LIHKG posts remained (Xiaomi: 1; BYD: 2) and three DCInside
+posts remained (Samsung Electronics: 1; Hyundai Motor: 1; NAVER: 1). The
+original 500 Naver posts remain (100 per ticker).
 
-South Korea has two verified discussion sources: Naver Finance and DCInside.
-Hong Kong currently has only one verified discussion source: LIHKG. A public
-Telegram preview checked during source discovery contained no mentions of the
-five target Hong Kong stocks; an official market-announcement channel is not a
-discussion source. No Telegram actor run is counted. Therefore the required
-second Hong Kong discussion source is still unavailable, and the project is
-**not ready for submission** against the two-sources-per-exchange requirement.
+The public Telegram channel `@StockIntelligence` yielded twelve recent
+ticker-mention rows from three distinct channel posts: three each for Tencent,
+Alibaba, Xiaomi, and Meituan; none for BYD. The channel exposes per-post views,
+which are stored when displayed as exact counts. It does not expose
+per-author followers or likes/replies in the collected preview, so those
+fields remain blank. These are ticker mentions from a broadcast market
+information channel, not twelve independent discussion posts.
+
+The Telegram channel links to `@StockIntelligenceDiscussion`, but the public
+preview checked for this audit did not contain relevant stock discussion. Thus
+the current evidence is LIHKG plus a Telegram broadcast channel for Hong Kong,
+and Naver Finance plus DCInside for South Korea. If the assessment requires a
+genuine Hong Kong discussion community rather than any second social source,
+that requirement remains incomplete; do not describe the Telegram broadcast
+as a discussion forum.
+
+The current scored dataset contains 518 ticker-level social rows from four
+source labels: LIHKG 3, Telegram 12, DCInside 3, and Naver Finance 500.
+Telegram rows can refer to the same multi-stock message, so the twelve
+ticker-level rows represent three distinct channel posts. There are ten
+price histories, ten next-session predictions, ten holdout metric rows, and
+48 scored recent news articles in the saved outputs. All ten forecasts are
+trained through the latest completed price session, 2026-12-18; the active
+2026-12-21 session was excluded. These counts describe the saved data as of
+the date above and are not guarantees of future collection volume.
 
 ## Exa configuration
 
@@ -159,13 +185,27 @@ Run both commands from the project root:
 
 ```powershell
 python main.py
-streamlit run dashboard/app.py
+streamlit run dashboard\app.py
 ```
+
+`python main.py` refreshes prices, runs configured Apify actors, and searches
+Exa. Apify/Exa usage may incur charges. To refresh only the public Telegram
+preview (no Apify or Exa call), run `python collect_telegram.py`; this writes
+the raw channel messages to `data/raw/social/hk_telegram.json`. The normal
+pipeline then validates and normalizes those messages along with the other
+sources.
 
 The pipeline uses project-root-relative paths, so it can also be started with
 the current directory set to the project root from an activated venv. It keeps
 existing raw price files if a refresh for a ticker fails, and logs when cached
 prices are used.
+
+The dashboard reads the saved local reports and processed datasets and does not
+make API requests. On a clean checkout, the saved report CSVs populate the
+summary and metric views, while price charts and post/article details require
+the local raw-price and processed-data files. Those datasets are not included
+in Git; regenerate them by running the pipeline after configuring credentials.
+The five report CSVs listed below are submission outputs.
 
 To run the tests:
 
@@ -176,15 +216,16 @@ python -m unittest discover -v
 ## Data sources and outputs
 
 - Prices: yfinance (adjusted daily history; unofficial interface).
-- Hong Kong public discussions: LIHKG (one verified source; second source
-  unavailable as of the latest verification).
+- Hong Kong social sources: LIHKG and the Telegram market-information
+  broadcast; the Telegram channel is not a discussion community.
 - South Korea public discussions: Naver Finance and DCInside.
 - News: Exa search.
 
 The pipeline generates:
 
 - `data/raw/prices/`: per-stock history and combined prices.
-- `data/raw/social/`: raw output for successfully run Apify actors.
+- `data/raw/social/`: raw output for successfully run Apify actors and the
+  public Telegram preview.
 - `data/raw/news/news.csv`: relevant, recent raw Exa articles.
 - `data/processed/social_normalized.csv`: normalized, de-duplicated current
   social records.
@@ -198,8 +239,9 @@ The pipeline generates:
 - `reports/model_metrics.csv`: out-of-sample model and baseline metrics.
 - `reports/exchange_summary.csv`: aggregated exchange view.
 
-Generated raw data and CSV reports are local outputs and are excluded by
-`.gitignore`; rerun the pipeline to regenerate them.
+Raw and processed data are local outputs excluded by `.gitignore`. The five
+current report CSVs listed above are retained as submission summaries and can
+be regenerated by running the pipeline.
 
 ## Sentiment methodology and limitations
 
@@ -230,8 +272,17 @@ and baseline.
 The final forecast is refit on all labeled price history. Recent social/news
 data is **not** used to train the historical model because matching historical
 sentiment observations are not available. The next exchange trading date is
-not inferred from a generic weekday calendar. These experimental outputs are
+not inferred from a generic weekday calendar: `trained_through` is the latest
+price date and the horizon is the next observed trading session, but the
+calendar date of that session is not supplied. These experimental outputs are
 not investment advice and should not be used without independent validation.
+
+In the saved holdout, mean per-ticker directional accuracy was 46.7%. The
+Random Forest had lower MAE than the previous-close baseline for 0 of 10
+tickers and lower RMSE for 1 of 10. Price errors are in each ticker's local
+currency, so averaging their absolute magnitudes across exchanges is not
+meaningful. This single holdout is not evidence of reliable predictive
+performance.
 
 ## Dashboard screenshots
 

@@ -1,4 +1,5 @@
 import logging
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -44,6 +45,67 @@ ASSET_ALIASES = {
 }
 
 
+def market_local_today(ticker: str, now: datetime | None = None) -> date:
+    offset_hours = 8 if ticker.endswith(".HK") else 9 if ticker.endswith(".KS") else None
+    if offset_hours is None:
+        raise ValueError(f"Unsupported exchange ticker: {ticker}")
+    current_time = now or datetime.now(timezone.utc)
+    if current_time.tzinfo is None:
+        current_time = current_time.replace(tzinfo=timezone.utc)
+    return (current_time.astimezone(timezone.utc) + timedelta(hours=offset_hours)).date()
+
+
+def filter_completed_sessions(
+    prices: pd.DataFrame,
+    ticker: str,
+    now: datetime | None = None,
+) -> pd.DataFrame:
+    if prices.empty or "date" not in prices:
+        return prices.copy()
+    session_dates = pd.to_datetime(prices["date"], errors="coerce")
+    cutoff = market_local_today(ticker, now)
+    return prices.loc[session_dates.dt.date < cutoff].copy()
+
+
+def normalize_price_history(
+    history: pd.DataFrame,
+    ticker: str,
+    asset_name: str,
+    now: datetime | None = None,
+) -> pd.DataFrame:
+    if history.empty:
+        return pd.DataFrame()
+    frame = history.reset_index()
+    date_col = "Date" if "Date" in frame.columns else "Datetime"
+    local_dates = pd.to_datetime(frame[date_col], errors="coerce").dt.date
+    frame["date"] = local_dates.astype("string")
+    frame = filter_completed_sessions(frame, ticker, now)
+    frame["ticker"] = ticker
+    frame["asset_name"] = asset_name
+    frame["exchange"] = "HKEX" if ticker.endswith(".HK") else "KRX"
+    frame = frame.rename(
+        columns={
+            "Open": "open",
+            "High": "high",
+            "Low": "low",
+            "Close": "close",
+            "Volume": "volume",
+        }
+    )
+    keep = [
+        "date",
+        "ticker",
+        "asset_name",
+        "exchange",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+    ]
+    return frame[keep].dropna(subset=["date", "close"])
+
+
 def fetch_all(period: str = "2y") -> pd.DataFrame:
     OUT.mkdir(parents=True, exist_ok=True)
     frames = []
@@ -57,37 +119,11 @@ def fetch_all(period: str = "2y") -> pd.DataFrame:
                 if history.empty:
                     logging.warning("No price rows returned for %s", ticker)
                     continue
-                history = history.reset_index()
-                date_col = "Date" if "Date" in history.columns else "Datetime"
-                history["date"] = (
-                    pd.to_datetime(history[date_col], utc=True)
-                    .dt.tz_convert(None)
-                    .dt.date.astype(str)
-                )
-                history["ticker"] = ticker
-                history["asset_name"] = name
+                history = normalize_price_history(history, ticker, name)
+                if history.empty:
+                    logging.warning("No completed price sessions returned for %s", ticker)
+                    continue
                 history["exchange"] = exchange
-                history = history.rename(
-                    columns={
-                        "Open": "open",
-                        "High": "high",
-                        "Low": "low",
-                        "Close": "close",
-                        "Volume": "volume",
-                    }
-                )
-                keep = [
-                    "date",
-                    "ticker",
-                    "asset_name",
-                    "exchange",
-                    "open",
-                    "high",
-                    "low",
-                    "close",
-                    "volume",
-                ]
-                history = history[keep].dropna(subset=["close"])
                 history.to_csv(
                     OUT / f"{ticker.replace('.', '_')}.csv", index=False
                 )

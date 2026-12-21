@@ -1,3 +1,4 @@
+import json
 import logging
 
 import pandas as pd
@@ -9,7 +10,12 @@ from src.ingestion.apify_scraper import (
     normalize_social_item,
 )
 from src.ingestion.exa_news import fetch_news
-from src.ingestion.price_data import ASSETS, PROJECT_ROOT, fetch_all
+from src.ingestion.price_data import (
+    ASSETS,
+    PROJECT_ROOT,
+    fetch_all,
+    filter_completed_sessions,
+)
 from src.models.train import train_and_predict
 from src.sentiment.scoring import classify_sentiment, normalize_social, score_news
 
@@ -50,6 +56,31 @@ def _read_naver_posts() -> list[dict]:
             }
         )
     return posts
+
+
+def _read_telegram_posts() -> list[dict]:
+    path = DATA_RAW / "social" / "hk_telegram.json"
+    if not path.exists():
+        logging.warning("Telegram data not found: %s", path)
+        return []
+
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            posts = json.load(file)
+    except (OSError, json.JSONDecodeError) as exc:
+        logging.error("Unable to read Telegram data: %s", type(exc).__name__)
+        return []
+
+    if not isinstance(posts, list):
+        logging.warning("Telegram data must contain a list of posts")
+        return []
+
+    valid_posts = []
+    for post in posts:
+        if not isinstance(post, dict):
+            continue
+        valid_posts.append({**post, "_collection_label": "hk_telegram"})
+    return valid_posts
 
 
 def _normalize_social_posts(items: list[dict]) -> pd.DataFrame:
@@ -154,6 +185,8 @@ def _load_prices(downloaded: pd.DataFrame) -> pd.DataFrame:
                             ticker,
                             type(exc).__name__,
                         )
+            if not fresh.empty:
+                fresh = filter_completed_sessions(fresh, ticker)
             if not fresh.empty:
                 fresh["ticker"] = ticker
                 fresh["exchange"] = exchange
@@ -285,8 +318,10 @@ def run_pipeline() -> None:
     logging.info("Collecting configured social sources and loading existing Naver records")
     actor_items = collect_social()
     naver_items = _read_naver_posts()
-    social_raw = _normalize_social_posts(actor_items + naver_items)
+    telegram_items = _read_telegram_posts()
+    social_raw = _normalize_social_posts(actor_items + naver_items + telegram_items)
     social_raw = deduplicate_social(social_raw)
+
     social_raw.to_csv(DATA_PROCESSED / "social_normalized.csv", index=False)
     social_scored = normalize_social(social_raw.to_dict(orient="records"))
     social_scored.to_csv(DATA_PROCESSED / "social_scored.csv", index=False)
